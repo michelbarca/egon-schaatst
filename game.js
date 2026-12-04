@@ -1601,8 +1601,10 @@
     const mid = project(0, z0);
     const sc = Math.max(0.2, a.scale);
     const deck = 7 * sc;
-    // Skip the span while it would cut across Egon's tall sprite.
-    const showSpan = state !== "splash" && z0 > 0.02 && z0 < 0.22;
+    const feet = screenOf(player.nx, PLAYER_NZ).y;
+    // The span has passed Egon and sits on the ice below his skates,
+    // so it never cuts the HUD or his body.
+    const showSpan = state === "play" && a.y > feet + 34 && a.y < H - 10;
     if (showSpan) {
       ctx.fillStyle = "#7d5340";
       ctx.beginPath();
@@ -1617,7 +1619,7 @@
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(a.x, a.y - deck);
-      ctx.quadraticCurveTo(mid.x, mid.y - (z0 < 0.36 ? 120 : 40) * sc, b.x, b.y - deck);
+      ctx.quadraticCurveTo(mid.x, mid.y - 32 * sc, b.x, b.y - deck);
       ctx.stroke();
       ctx.strokeStyle = "#efe8dc";
       ctx.lineWidth = Math.max(1, 1.6 * sc);
@@ -2314,6 +2316,29 @@
     if (s.kind === "bridge") drawBridge(s);
   }
 
+  function worldClipTop() {
+    if (state !== "play" && state !== "dying") return 0;
+    const row = document.getElementById("family");
+    if (!row) return 0;
+    const bottom = row.getBoundingClientRect().bottom;
+    const top = canvas.getBoundingClientRect().top;
+    return Math.max(0, bottom - top - oy + 2);
+  }
+
+  function hiddenByHud(a) {
+    const limit = worldClipTop();
+    if (limit <= 0) return false;
+    const nx = a.kind === "piet" || a.kind === "sint" ? (a.side || 1) * 1.08 : a.nx;
+    const p = project(nx, a.nz);
+    let rise = 56;
+    if (a.kind === "family") rise = playerHeight() * (0.55 + Math.min(1, a.nz) * 0.55);
+    else if (a.kind === "piet" || a.kind === "sint") rise = Math.min(H * 0.24, W * 0.36);
+    else if (a.kind === "fisher") rise = 120;
+    else if (a.kind === "crack") rise = 10;
+    else if (a.kind === "snowball") rise = 22;
+    return p.y - rise < limit;
+  }
+
   function drawWorldObjects() {
     const list = [];
     for (let i = 0; i < scenery.length; i++) list.push({ nz: scenery[i].nz, scenery: scenery[i] });
@@ -2328,7 +2353,7 @@
       const item = list[i];
       if (item.hero) drawCharacters();
       else if (item.scenery) drawSceneryItem(item.scenery);
-      else drawActor(item.actor);
+      else if (!hiddenByHud(item.actor)) drawActor(item.actor);
     }
   }
 
@@ -2375,21 +2400,10 @@
     }
     const frame = canalFrame();
     const dh = frame.imgH;
-    const idx0 = Math.floor(bgScroll / dh);
-    const yBase = -(bgScroll % dh);
-    for (let i = -1; i <= Math.ceil(H / dh) + 1; i++) {
-      const idx = idx0 + i;
+    const yBase = (bgScroll % dh) - dh;
+    for (let i = 0; i <= Math.ceil(H / dh) + 1; i++) {
       const y = yBase + i * dh;
-      const flip = ((idx % 2) + 2) % 2 === 1;
-      ctx.save();
-      if (flip) {
-        ctx.translate(frame.imgX, y + dh);
-        ctx.scale(1, -1);
-        ctx.drawImage(canalImg, 0, 0, frame.imgW, dh);
-      } else {
-        ctx.drawImage(canalImg, frame.imgX, y, frame.imgW, dh);
-      }
-      ctx.restore();
+      ctx.drawImage(canalImg, frame.imgX, y, frame.imgW, dh);
     }
     const l = frame.iceLeft;
     const rw = frame.iceRight - frame.iceLeft;
