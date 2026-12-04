@@ -30,7 +30,7 @@
   const PLAYER_NZ = 0.62;
   const PLAYER_XRAD = 0.12;
   const PLAYER_ZRAD = 0.055;
-  const NX_LIMIT = 0.86;
+  const NX_LIMIT = 0.68;
 
   const FACADES = ["#b5523a", "#8d3b32", "#c4a574", "#efe6d2", "#1f3f3a", "#243044", "#7a3e45", "#a86b4c", "#d9c7a2", "#5c3a3a"];
 
@@ -69,6 +69,7 @@
   let floaters = [];
   let tracks = [];
   let worldShift = 0;
+  let bgScroll = 0;
   let bridgeAcc = 0.4;
   let teachT = 0;
   let welcomeT = -1;
@@ -89,6 +90,14 @@
     img.src = "assets/" + name + ".png";
     sprites[name] = img;
   });
+  const props = {};
+  ["wak", "bike", "fisher", "branch", "peper", "letter", "snowball", "piet"].forEach(function (name) {
+    const img = new Image();
+    img.src = "assets/" + name + ".webp";
+    props[name] = img;
+  });
+  const canalImg = new Image();
+  canalImg.src = "assets/canal.jpg";
 
   const stars = [];
   for (let i = 0; i < 40; i++) {
@@ -210,15 +219,29 @@
     return arr.slice(0, -1).join(", ") + " en " + arr[arr.length - 1];
   }
 
+  const ICE_L = 0.242;
+  const ICE_R = 0.768;
+
+  function canalFrame() {
+    const iceFrac = ICE_R - ICE_L;
+    const imgW = W * 0.7 / iceFrac;
+    const imgH = imgReady(canalImg) ? imgW * canalImg.height / canalImg.width : imgW * (1280 / 720);
+    const imgX = (W - imgW) / 2;
+    const iceLeft = imgX + ICE_L * imgW;
+    const iceRight = imgX + ICE_R * imgW;
+    return { imgW: imgW, imgH: imgH, imgX: imgX, iceLeft: iceLeft, iceRight: iceRight };
+  }
+
   function project(nx, nz) {
-    const z = nz < 0 ? 0 : nz;
-    const y = H * (0.15 + 0.88 * Math.pow(z, 1.05));
-    const half = W * (0.11 + 0.32 * Math.min(z, 1.08));
+    const z = nz < 0 ? 0 : nz > 1.08 ? 1.08 : nz;
+    const y = H * (0.04 + 0.92 * z);
+    const frame = canalFrame();
+    const half = (frame.iceRight - frame.iceLeft) / 2;
     return {
-      x: W * 0.5 + nx * half,
+      x: (frame.iceLeft + frame.iceRight) / 2 + nx * half,
       y: y,
       half: half,
-      scale: 0.2 + 0.85 * Math.min(z, 1.05),
+      scale: 0.86 + 0.14 * Math.min(z, 1),
     };
   }
 
@@ -436,7 +459,7 @@
   function buildStreet() {
     scenery = [];
     ensureScenery();
-    scenery.push({ kind: "bridge", side: 0, nz: 0.16, seed: 7, whoosh: false });
+    scenery.push({ kind: "bridge", side: 0, nz: 0.08, seed: 7, whoosh: false });
     bridgeAcc = 0.72;
   }
 
@@ -676,6 +699,7 @@
 
   function advance(ds) {
     worldShift += ds;
+    bgScroll += ds * H * 0.92;
     for (let i = 0; i < scenery.length; i++) scenery[i].nz += scenery[i].far ? ds * 0.55 : ds;
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i];
@@ -1578,7 +1602,7 @@
     const sc = Math.max(0.2, a.scale);
     const deck = 7 * sc;
     // Skip the span while it would cut across Egon's tall sprite.
-    const showSpan = z0 < 0.36 || z0 > 0.82;
+    const showSpan = state !== "splash" && z0 > 0.02 && z0 < 0.22;
     if (showSpan) {
       ctx.fillStyle = "#7d5340";
       ctx.beginPath();
@@ -1599,14 +1623,14 @@
       ctx.lineWidth = Math.max(1, 1.6 * sc);
       ctx.stroke();
     }
-    for (const side of [-1, 1]) {
-      const p = side < 0 ? a : b;
-      ctx.fillStyle = "#5c4034";
-      ctx.fillRect(p.x - 4 * sc, p.y - 18 * sc, 8 * sc, 18 * sc);
-      if (showSpan) {
+    if (showSpan) {
+      for (const side of [-1, 1]) {
+        const p = side < 0 ? a : b;
+        ctx.fillStyle = "#6a3a30";
+        ctx.fillRect(p.x - 6 * sc, p.y - 22 * sc, 12 * sc, 26 * sc);
         ctx.fillStyle = "#f6e2a8";
         ctx.beginPath();
-        ctx.arc(p.x, p.y - 22 * sc, 3.5 * sc, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y - 26 * sc, 4 * sc, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -1634,10 +1658,33 @@
     });
   }
 
+  function glow(x, y, r, color) {
+    const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+    g.addColorStop(0, color);
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function art(name) {
+    const img = props[name];
+    if (img && img.complete && img.naturalWidth > 0) return img;
+    if (name === "letter" && PROPS.letters && PROPS.letters.E) return PROPS.letters.E;
+    return PROPS[name] || null;
+  }
+
   function blit(spr, x, y, w, anchor) {
-    if (!spr) return;
+    if (!spr || !spr.width) return;
     const h = w * (spr.height / spr.width);
     const ay = anchor == null ? 0.62 : anchor;
+    ctx.save();
+    ctx.fillStyle = "rgba(18, 32, 44, 0.34)";
+    ctx.beginPath();
+    ctx.ellipse(x, y + 3, Math.max(8, w * 0.3), Math.max(4, w * 0.075), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
     ctx.drawImage(spr, x - w / 2, y - h * ay, w, h);
   }
 
@@ -1870,7 +1917,7 @@
   function drawWak(a) {
     const p = project(a.nx, a.nz);
     const w = Math.max(56, a.xrad * 3.1 * p.half);
-    blit(PROPS.wak, p.x, p.y, w, 0.58);
+    blit(art("wak"), p.x, p.y, w, 0.58);
   }
 
   function drawObstacleBike(a) {
@@ -1879,20 +1926,20 @@
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(-0.35);
-    blit(PROPS.bike, 0, 0, w, 0.55);
+    blit(art("bike"), 0, 0, w, 0.55);
     ctx.restore();
   }
 
   function drawFisher(a) {
     const p = project(a.nx, a.nz);
     const w = Math.max(70, a.xrad * 3.2 * p.half);
-    blit(PROPS.fisher, p.x, p.y, w, 0.92);
+    blit(art("fisher"), p.x, p.y, w, 0.92);
   }
 
   function drawBranch(a) {
     const p = project(a.nx, a.nz);
     const w = Math.max(78, a.xrad * 2.6 * p.half);
-    blit(PROPS.branch, p.x, p.y, w, 0.55);
+    blit(art("branch"), p.x, p.y, w, 0.55);
   }
 
   function drawCrack(a) {
@@ -1921,19 +1968,36 @@
     const p = project(a.nx, a.nz);
     const bob = Math.sin(time * 4 + a.seed) * 4 * p.scale;
     const w = Math.max(46, p.scale * (W / 390) * 54);
-    blit(PROPS.peper, p.x, p.y + bob, w, 0.55);
+    glow(p.x, p.y + bob, w * 0.7, "rgba(255, 196, 120, 0.35)");
+    blit(art("peper"), p.x, p.y + bob, w, 0.55);
   }
 
   function drawLetter(a) {
     const p = project(a.nx, a.nz);
     const bob = Math.sin(time * 3.4 + a.seed) * 4 * p.scale;
     const w = Math.max(42, p.scale * (W / 390) * 48);
-    const spr = (PROPS.letters && PROPS.letters[a.letter]) || PROPS.letters.E;
-    blit(spr, p.x, p.y + bob, w, 0.5);
+    glow(p.x, p.y + bob, w * 0.75, "rgba(255, 210, 120, 0.4)");
+    blit(art("letter"), p.x, p.y + bob, w, 0.5);
   }
 
   function drawPiet(a) {
     const p = project(a.side * 1.08, a.nz);
+    const bob = Math.sin(time * 2.4 + (a.seed || 0)) * 2;
+    const h = Math.min(H * 0.24, W * 0.36);
+    if (imgReady(props.piet)) {
+      const w = h * (props.piet.width / props.piet.height);
+      ctx.save();
+      ctx.fillStyle = "rgba(18, 32, 44, 0.35)";
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + 2, w * 0.28, Math.max(4, h * 0.05), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.translate(p.x, p.y + bob);
+      ctx.scale(a.side > 0 ? -1 : 1, 1);
+      ctx.drawImage(props.piet, -w / 2, -h, w, h);
+      ctx.restore();
+      return;
+    }
+    const _legacy = project(a.side * 1.08, a.nz);
     const sc = (W / 390) * (0.46 + a.nz * 1.05);
     const variant = Math.abs(a.seed | 0) % 4;
     const skins = ["#f6d3b0", "#e7b68a", "#d09a62", "#c4844a"];
@@ -2102,6 +2166,9 @@
 
   function drawSnowball(a) {
     const p = project(a.nx, a.nz);
+    const w = Math.max(22, a.xrad * 2.8 * p.half);
+    blit(art("snowball"), p.x, p.y, w, 0.5);
+    return;
     const r = Math.max(5, a.xrad * 2 * p.half * 0.55);
     ctx.fillStyle = "rgba(255,255,255,0.35)";
     ctx.beginPath();
@@ -2244,11 +2311,7 @@
   }
 
   function drawSceneryItem(s) {
-    if (s.kind === "house") drawHouse(s);
-    else if (s.kind === "tree") drawTree(s);
-    else if (s.kind === "parked") drawParked(s);
-    else if (s.kind === "boat") drawBoat(s);
-    else if (s.kind === "bridge") drawBridge(s);
+    if (s.kind === "bridge") drawBridge(s);
   }
 
   function drawWorldObjects() {
@@ -2304,6 +2367,55 @@
     ctx.fillRect(0, 0, W, H);
   }
 
+  function drawCanalBg() {
+    if (!imgReady(canalImg)) {
+      ctx.fillStyle = "#8eafc0";
+      ctx.fillRect(0, 0, W, H);
+      return;
+    }
+    const frame = canalFrame();
+    const dh = frame.imgH;
+    const idx0 = Math.floor(bgScroll / dh);
+    const yBase = -(bgScroll % dh);
+    for (let i = -1; i <= Math.ceil(H / dh) + 1; i++) {
+      const idx = idx0 + i;
+      const y = yBase + i * dh;
+      const flip = ((idx % 2) + 2) % 2 === 1;
+      ctx.save();
+      if (flip) {
+        ctx.translate(frame.imgX, y + dh);
+        ctx.scale(1, -1);
+        ctx.drawImage(canalImg, 0, 0, frame.imgW, dh);
+      } else {
+        ctx.drawImage(canalImg, frame.imgX, y, frame.imgW, dh);
+      }
+      ctx.restore();
+    }
+    const l = frame.iceLeft;
+    const rw = frame.iceRight - frame.iceLeft;
+    ctx.fillStyle = "rgba(226, 240, 248, 0.22)";
+    ctx.fillRect(l, 0, rw, H);
+    const band = ((bgScroll * 0.4) % (H + 70)) - 30;
+    const shine = ctx.createLinearGradient(0, band, 0, band + 46);
+    shine.addColorStop(0, "rgba(255,255,255,0)");
+    shine.addColorStop(0.5, "rgba(255,255,255,0.12)");
+    shine.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = shine;
+    ctx.fillRect(l, band, rw, 22);
+    if (tracks.length > 1) {
+      ctx.strokeStyle = "rgba(255,255,255,0.45)";
+      ctx.lineWidth = 2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (let i = 0; i < tracks.length; i++) {
+        const p = project(tracks[i].nx, tracks[i].nz);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    }
+  }
+
   function draw() {
     if (W < 2 || H < 2) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2318,9 +2430,8 @@
       const m = shake * 7;
       ctx.translate(Math.sin(time * 46) * m, Math.cos(time * 35) * m);
     }
-    drawSky();
+    drawCanalBg();
     drawSnow(0);
-    drawCanal();
     drawWorldObjects();
     drawSnow(1);
     drawFx();
@@ -2431,6 +2542,7 @@
     floaters = [];
     tracks = [];
     worldShift = 0;
+    bgScroll = 0;
     stepAcc = 0;
     welcomeT = 0.45;
     shownScore = -1;
@@ -2453,25 +2565,29 @@
   }
 
   function loop(ts) {
-    if (!loop.last) loop.last = ts;
-    let dt = (ts - loop.last) / 1000;
-    loop.last = ts;
-    if (dt > 0.05) dt = 0.05;
-    if (dt < 0) dt = 0;
-    if (document.hidden) dt = 0;
-    time += dt;
-    if (state === "play") {
-      updateFollow(dt);
-      updatePlay(dt);
-      syncHud(false);
-    } else if (state === "splash") {
-      updateSplash(dt);
-    } else if (state === "dying") {
-      updateDying(dt);
+    try {
+      if (!loop.last) loop.last = ts;
+      let dt = (ts - loop.last) / 1000;
+      loop.last = ts;
+      if (dt > 0.05) dt = 0.05;
+      if (dt < 0) dt = 0;
+      if (document.hidden) dt = 0;
+      time += dt;
+      if (state === "play") {
+        updateFollow(dt);
+        updatePlay(dt);
+        syncHud(false);
+      } else if (state === "splash") {
+        updateSplash(dt);
+      } else if (state === "dying") {
+        updateDying(dt);
+      }
+      updateParticles(dt);
+      updateSnow(dt);
+      draw();
+    } catch (err) {
+      console.error(err && err.stack ? err.stack : err);
     }
-    updateParticles(dt);
-    updateSnow(dt);
-    draw();
     requestAnimationFrame(loop);
   }
 
